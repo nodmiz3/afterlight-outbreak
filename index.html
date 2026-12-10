@@ -514,9 +514,9 @@ button:hover{background:#e0ff9a;transform:translateY(-2px)}
     saveProfile();
   }
   function difficultyTuning(){
-    return difficulty==='easy'?{health:.78,speed:.86,damage:.72,count:.85}:
-      difficulty==='hard'?{health:1.35,speed:1.18,damage:1.35,count:1.2}:
-      {health:1,speed:1,damage:1,count:1};
+    return difficulty==='easy'?{health:.78,speed:.86,damage:.72,count:.85,aimError:1.55}:
+      difficulty==='hard'?{health:1.35,speed:1.18,damage:1.35,count:1.2,aimError:.8}:
+      {health:1,speed:1,damage:1,count:1,aimError:1};
   }
   function playTone(frequency,duration=.08,waveform='square',gain=.08){
     if(settings.volume<=0)return;
@@ -1094,6 +1094,12 @@ button:hover{background:#e0ff9a;transform:translateY(-2px)}
         const origin=enemy.group.position.clone().add(new THREE.Vector3(0,1.15,0));
         const target=camera.position.clone();
         const direction=target.sub(origin).normalize();
+        const right=new THREE.Vector3().crossVectors(direction,new THREE.Vector3(0,1,0)).normalize();
+        const up=new THREE.Vector3().crossVectors(right,direction).normalize();
+        const baseError=enemy.type==='boss'?.15:enemy.type==='brute'?.28:enemy.type==='runner'?.24:.21;
+        const aimError=baseError*difficultyTuning().aimError;
+        direction.addScaledVector(right,rand(-aimError,aimError));
+        direction.addScaledVector(up,rand(-aimError*.6,aimError*.6)).normalize();
         const mesh=new THREE.Mesh(new THREE.SphereGeometry(.13,8,8),new THREE.MeshBasicMaterial({color:0xf06b58}));
         mesh.position.copy(origin); scene.add(mesh);
         projectiles.push({mesh,velocity:direction.multiplyScalar(7.5),life:4,damage:8*difficultyTuning().damage});
