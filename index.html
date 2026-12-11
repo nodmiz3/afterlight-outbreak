@@ -393,7 +393,8 @@ button:hover{background:#e0ff9a;transform:translateY(-2px)}
   let enemies=[], projectiles=[], pickups=[], effects=[];
   const freeProjectiles=[],freeEffects=[],raycastTargets=[];
   let keys=Object.create(null), spawnLeft=0, spawnTimer=0, intermission=0,bossPending=false;
-  let reloadTimer=0, fireTimer=0, toastTimer=0, damageFlash=0, muzzleTimer=0, hitTimer=0;
+  let reloadTimer=0,reloadDuration=0,recoilTimer=0,fireTimer=0,toastTimer=0,damageFlash=0,muzzleTimer=0,hitTimer=0;
+  let reloadMagazine=null;
   let hudRefreshTimer=0,lastRenderedAt=0;
   let yaw=0,pitch=0;
   const raycaster=new THREE.Raycaster();
@@ -446,7 +447,7 @@ button:hover{background:#e0ff9a;transform:translateY(-2px)}
       if(Array.isArray(part.material))part.material.forEach(material=>material.dispose());
       else part.material.dispose();
     }
-    weapon.clear();
+    weapon.clear();reloadMagazine=null;
     const dark=mat(0x303934,.42),metal=mat(0x89917e,.5),grip=mat(0x232925),barrelMat=mat(0x161b18,.3);
     if(kind==='sidearm'){
       addWeaponPart(new THREE.BoxGeometry(.22,.2,.72),dark,.32,-.27,-.55);
@@ -466,6 +467,14 @@ button:hover{background:#e0ff9a;transform:translateY(-2px)}
       addWeaponPart(new THREE.BoxGeometry(.18,.14,.35),grip,.32,-.27,-.12);
       addWeaponPart(new THREE.CylinderGeometry(.052,.052,.56,10),barrelMat,.32,-.25,-1.23,Math.PI/2);
     }
+    if(kind==='sidearm'){
+      reloadMagazine=addWeaponPart(new THREE.BoxGeometry(.1,.18,.12),metal,.32,-.52,-.34);
+    }else if(kind==='rifle'){
+      reloadMagazine=addWeaponPart(new THREE.BoxGeometry(.14,.32,.2),grip,.32,-.48,-.49);
+    }else{
+      reloadMagazine=addWeaponPart(new THREE.CylinderGeometry(.045,.045,.17,8),metal,.32,-.43,-.47);
+    }
+    reloadMagazine.userData.reloadBaseY=reloadMagazine.position.y;
   }
   buildWeaponModel('sidearm');
 
@@ -649,7 +658,7 @@ button:hover{background:#e0ff9a;transform:translateY(-2px)}
     if(profile.unlocks.shotgun)ownedWeapons.shotgun={ammo:6,reserve:24};
     currentWeapon='sidearm';
     buildWeaponModel(currentWeapon);
-    spawnLeft=0; spawnTimer=0; intermission=0; reloadTimer=0;
+    spawnLeft=0; spawnTimer=0; intermission=0;reloadTimer=0;reloadDuration=0;recoilTimer=0;
     nextEnemyId=0;netTimer=0;netPlayerTimer=0;
     if(gameMode==='defense'){
       const base=new THREE.Group();
@@ -1049,7 +1058,24 @@ button:hover{background:#e0ff9a;transform:translateY(-2px)}
   function reload(){
     const loadout=currentLoadout(),definition=weaponDefs[currentWeapon];
     if(state!=='playing'||reloadTimer>0||loadout.ammo===definition.mag||loadout.reserve<=0)return;
-    reloadTimer=currentWeapon==='shotgun' ? .72 : 1.15;showToast('RELOADING',1.2);playTone(360,.06,'triangle',.035);
+    reloadDuration=currentWeapon==='shotgun' ? .72 : 1.15;
+    reloadTimer=reloadDuration;showToast('RELOADING',1.2);playTone(360,.06,'triangle',.035);
+  }
+  function updateWeaponAnimation(dt){
+    recoilTimer=Math.max(0,recoilTimer-dt);
+    const progress=reloadDuration>0?clamp(1-reloadTimer/reloadDuration,0,1):1;
+    const reloadDip=reloadTimer>0?Math.sin(progress*Math.PI):0;
+    const magazineOut=reloadTimer>0?
+      clamp(progress/.24,0,1)*(1-clamp((progress-.68)/.24,0,1)):0;
+    const moving=keys.KeyW||keys.KeyA||keys.KeyS||keys.KeyD||touchMovement.x||touchMovement.y;
+    weapon.position.y=Math.sin(performance.now()*.012)*(moving ? .009 : .002)-reloadDip*.2;
+    weapon.position.z=recoilTimer/.055*.08;
+    weapon.rotation.x=reloadDip*.28;
+    weapon.rotation.z=-reloadDip*.12;
+    if(reloadMagazine){
+      reloadMagazine.position.y=reloadMagazine.userData.reloadBaseY-magazineOut*.3;
+      reloadMagazine.rotation.x=magazineOut*.18;
+    }
   }
   function shoot(){
     if(state!=='playing'||playerDown||fireTimer>0||reloadTimer>0)return;
@@ -1057,7 +1083,7 @@ button:hover{background:#e0ff9a;transform:translateY(-2px)}
     if(loadout.ammo<=0){showToast('PRESS R TO RELOAD',.8);fireTimer=.22;return}
     loadout.ammo--;fireTimer=definition.cooldown;muzzleTimer=.055;muzzle.intensity=2.8;
     playTone(currentWeapon==='shotgun'?72:currentWeapon==='rifle'?150:210,.055,'square',.045);
-    weapon.position.z=.04; setTimeout(()=>{weapon.position.z=0},55);
+    recoilTimer=.055;
     const origin=new THREE.Vector3(),forward=new THREE.Vector3();
     camera.getWorldPosition(origin);camera.getWorldDirection(forward);
     const right=new THREE.Vector3().crossVectors(forward,new THREE.Vector3(0,1,0)).normalize();
@@ -1110,8 +1136,6 @@ button:hover{background:#e0ff9a;transform:translateY(-2px)}
     player.x=clamp(player.x,-29.4,29.4); player.z=clamp(player.z,-29.4,29.4);
     camera.position.set(player.x,1.7,player.z);
     camera.rotation.set(pitch,yaw,0,'YXZ');
-    const moving=length>0;
-    weapon.position.y=Math.sin(performance.now()*.012)*(moving?.009:.002);
   }
   function updateEnemies(dt){
     const tuning=difficultyTuning();
@@ -1224,6 +1248,7 @@ button:hover{background:#e0ff9a;transform:translateY(-2px)}
       }
     }
     if(keys.MouseDown)shoot();
+    updateWeaponAnimation(dt);
     updateRevive(dt);
     if(state!=='playing')return;
     if(netRole!=='client'){
